@@ -4,11 +4,15 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.webkit.*
+import android.widget.Button
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -20,9 +24,15 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var rootContainer: FrameLayout
+    private lateinit var desktopToggleButton: Button
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var cachedScript: String = ""
+
+    private var isDesktopMode = false
+    private var defaultUserAgent: String = ""
+    private val desktopUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     private val currentVersionCode = 1
     private val versionJsonUrl =
@@ -43,6 +53,8 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+
+        addDesktopToggleButton()
         setContentView(rootContainer)
 
         cachedScript = try {
@@ -58,6 +70,64 @@ class MainActivity : AppCompatActivity() {
         checkForUpdate()
     }
 
+    private fun addDesktopToggleButton() {
+        desktopToggleButton = Button(this).apply {
+            text = "PC"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(24, 12, 24, 12)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#CC1E293B"))
+                cornerRadius = 32f
+            }
+            setOnClickListener {
+                toggleDesktopMode()
+            }
+        }
+
+        val params = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.END
+            setMargins(0, 0, 32, 80)
+        }
+
+        rootContainer.addView(desktopToggleButton, params)
+    }
+
+    private fun toggleDesktopMode() {
+        isDesktopMode = !isDesktopMode
+        applyUserAgentAndViewport()
+
+        if (isDesktopMode) {
+            desktopToggleButton.text = "Mobile"
+            (desktopToggleButton.background as? GradientDrawable)?.setColor(Color.parseColor("#DD0F766E"))
+        } else {
+            desktopToggleButton.text = "PC"
+            (desktopToggleButton.background as? GradientDrawable)?.setColor(Color.parseColor("#CC1E293B"))
+        }
+
+        webView.reload()
+    }
+
+    private fun applyUserAgentAndViewport() {
+        val settings = webView.settings
+        if (defaultUserAgent.isEmpty()) {
+            defaultUserAgent = settings.userAgentString.replace("; wv", "")
+        }
+
+        if (isDesktopMode) {
+            settings.userAgentString = desktopUserAgent
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+        } else {
+            settings.userAgentString = defaultUserAgent
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
         val settings = webView.settings
@@ -68,12 +138,10 @@ class MainActivity : AppCompatActivity() {
         settings.allowContentAccess = true
         settings.loadsImagesAutomatically = true
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-        settings.useWideViewPort = true
-        settings.loadWithOverviewMode = true
         settings.setSupportZoom(true)
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
-        settings.userAgentString = settings.userAgentString.replace("; wv", "")
+        applyUserAgentAndViewport()
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
@@ -115,6 +183,7 @@ class MainActivity : AppCompatActivity() {
                 customView = view
                 customViewCallback = callback
                 webView.visibility = View.GONE
+                desktopToggleButton.visibility = View.GONE
                 rootContainer.addView(
                     view,
                     FrameLayout.LayoutParams(
@@ -130,6 +199,7 @@ class MainActivity : AppCompatActivity() {
                 customView = null
                 customViewCallback?.onCustomViewHidden()
                 webView.visibility = View.VISIBLE
+                desktopToggleButton.visibility = View.VISIBLE
             }
         }
     }
