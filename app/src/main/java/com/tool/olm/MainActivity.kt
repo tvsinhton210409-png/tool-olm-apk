@@ -4,11 +4,15 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.webkit.*
+import android.widget.Button
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -20,6 +24,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var rootContainer: FrameLayout
+    private lateinit var oldVersionButton: Button
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var cachedScript: String = ""
@@ -43,6 +48,8 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+
+        addOldVersionButton()
         setContentView(rootContainer)
 
         cachedScript = try {
@@ -56,6 +63,69 @@ class MainActivity : AppCompatActivity() {
 
         webView.loadUrl("https://olm.vn")
         checkForUpdate()
+    }
+
+    private fun addOldVersionButton() {
+        oldVersionButton = Button(this).apply {
+            text = "Bản cũ"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setPadding(24, 10, 24, 10)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#CC0F766E"))
+                cornerRadius = 32f
+            }
+            setOnClickListener {
+                triggerOldVersionAction()
+            }
+        }
+
+        val params = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.START
+            setMargins(32, 0, 0, 80)
+        }
+
+        rootContainer.addView(oldVersionButton, params)
+    }
+
+    private fun triggerOldVersionAction() {
+        val js = """
+            (function() {
+                try {
+                    var keywords = ['bản cũ', 'phiên bản cũ', 'giao diện cũ', 'quay lại bản cũ'];
+                    var nodes = Array.from(document.querySelectorAll('a, button, span, div, li'));
+                    for (var i = 0; i < nodes.length; i++) {
+                        var el = nodes[i];
+                        var text = (el.innerText || el.textContent || '').trim().toLowerCase();
+                        if (!text || text.length > 80) continue;
+                        for (var k = 0; k < keywords.length; k++) {
+                            if (text.indexOf(keywords[k]) !== -1) {
+                                var target = el.closest('a, button') || el;
+                                var cur = target;
+                                while (cur && cur !== document.body) {
+                                    cur.style.setProperty('display', 'inline-flex', 'important');
+                                    cur.style.setProperty('visibility', 'visible', 'important');
+                                    cur.style.setProperty('opacity', '1', 'important');
+                                    cur = cur.parentElement;
+                                }
+                                target.click();
+                                return;
+                            }
+                        }
+                    }
+
+                    var u = new URL(window.location.href);
+                    if (!u.searchParams.get('old') && !u.searchParams.get('legacy')) {
+                        u.searchParams.set('old', '1');
+                        window.location.href = u.toString();
+                    }
+                } catch (e) {}
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -115,6 +185,7 @@ class MainActivity : AppCompatActivity() {
                 customView = view
                 customViewCallback = callback
                 webView.visibility = View.GONE
+                oldVersionButton.visibility = View.GONE
                 rootContainer.addView(
                     view,
                     FrameLayout.LayoutParams(
@@ -130,6 +201,7 @@ class MainActivity : AppCompatActivity() {
                 customView = null
                 customViewCallback?.onCustomViewHidden()
                 webView.visibility = View.VISIBLE
+                oldVersionButton.visibility = View.VISIBLE
             }
         }
     }
@@ -143,7 +215,7 @@ class MainActivity : AppCompatActivity() {
                     window.__OLM_OLD_UI_HELPER__ = true;
 
                     function revealOldVersionElements() {
-                        var keywords = ['bản cũ', 'phiên bản cũ', 'giao diện cũ'];
+                        var keywords = ['bản cũ', 'phiên bản cũ', 'giao diện cũ', 'quay lại bản cũ'];
                         var nodes = document.querySelectorAll('a, button, span, div, li');
                         for (var i = 0; i < nodes.length; i++) {
                             var el = nodes[i];
