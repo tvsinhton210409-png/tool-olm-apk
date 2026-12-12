@@ -34,7 +34,7 @@ class MainActivity : AppCompatActivity() {
     private val desktopUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    private val currentVersionCode = 1
+    private val currentVersionCode = 2
     private val versionJsonUrl =
         "https://raw.githubusercontent.com/tvsinhton210409-png/tool-olm-apk/main/version.json"
 
@@ -124,7 +124,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             settings.userAgentString = defaultUserAgent
             settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
+            settings.loadWithOverviewMode = false
         }
     }
 
