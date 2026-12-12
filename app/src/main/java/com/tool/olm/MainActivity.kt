@@ -86,6 +86,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                openOldVersionControlsIfPresent(view, url)
                 injectToolScript(view, url)
                 CookieManager.getInstance().flush()
             }
@@ -131,6 +132,55 @@ class MainActivity : AppCompatActivity() {
                 webView.visibility = View.VISIBLE
             }
         }
+    }
+
+    private fun openOldVersionControlsIfPresent(view: WebView?, url: String?) {
+        if (view == null || url == null || !url.contains("olm.vn")) return
+        val js = """
+            (function() {
+                try {
+                    if (window.__OLM_OLD_UI_HELPER__) return;
+                    window.__OLM_OLD_UI_HELPER__ = true;
+
+                    function revealOldVersionElements() {
+                        var keywords = ['bản cũ', 'phiên bản cũ', 'giao diện cũ'];
+                        var nodes = document.querySelectorAll('a, button, span, div, li');
+                        for (var i = 0; i < nodes.length; i++) {
+                            var el = nodes[i];
+                            var text = (el.innerText || el.textContent || '').trim().toLowerCase();
+                            if (!text || text.length > 80) continue;
+                            for (var k = 0; k < keywords.length; k++) {
+                                if (text.indexOf(keywords[k]) !== -1) {
+                                    var cur = el;
+                                    while (cur && cur !== document.body) {
+                                        if (getComputedStyle(cur).display === 'none') {
+                                            cur.style.setProperty('display', 'inline-flex', 'important');
+                                        }
+                                        if (getComputedStyle(cur).visibility === 'hidden') {
+                                            cur.style.setProperty('visibility', 'visible', 'important');
+                                        }
+                                        if (parseFloat(getComputedStyle(cur).opacity || '1') === 0) {
+                                            cur.style.setProperty('opacity', '1', 'important');
+                                        }
+                                        cur = cur.parentElement;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    revealOldVersionElements();
+                    var observer = new MutationObserver(function() {
+                        revealOldVersionElements();
+                    });
+                    if (document.body) {
+                        observer.observe(document.body, { childList: true, subtree: true });
+                    }
+                } catch (e) {}
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(js, null)
     }
 
     private fun injectToolScript(view: WebView?, url: String?) {
