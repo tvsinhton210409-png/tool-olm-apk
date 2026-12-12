@@ -108,6 +108,7 @@ class MainActivity : AppCompatActivity() {
             (desktopToggleButton.background as? GradientDrawable)?.setColor(Color.parseColor("#CC1E293B"))
         }
 
+        webView.stopLoading()
         webView.reload()
     }
 
@@ -124,8 +125,38 @@ class MainActivity : AppCompatActivity() {
         } else {
             settings.userAgentString = defaultUserAgent
             settings.useWideViewPort = true
-            settings.loadWithOverviewMode = false
+            settings.loadWithOverviewMode = true
         }
+    }
+
+    private fun revealDesktopControlsIfNeeded(view: WebView?) {
+        if (!isDesktopMode || view == null) return
+        val js = """
+            (function() {
+                try {
+                    var keywords = ['bản cũ', 'phiên bản cũ', 'giao diện cũ', 'old'];
+                    var all = document.querySelectorAll('a, button, span, div, li');
+                    for (var i = 0; i < all.length; i++) {
+                        var el = all[i];
+                        var txt = (el.innerText || el.textContent || '').trim().toLowerCase();
+                        if (!txt || txt.length > 80) continue;
+                        for (var k = 0; k < keywords.length; k++) {
+                            if (txt.indexOf(keywords[k]) !== -1) {
+                                el.style.display = '';
+                                el.style.visibility = 'visible';
+                                el.style.opacity = '1';
+                                if (el.parentElement) {
+                                    el.parentElement.style.display = '';
+                                    el.parentElement.style.visibility = 'visible';
+                                }
+                                break;
+                            }
+                        }
+                    }
+                } catch (e) {}
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(js, null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -155,6 +186,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                revealDesktopControlsIfNeeded(view)
                 injectToolScript(view, url)
                 CookieManager.getInstance().flush()
             }
