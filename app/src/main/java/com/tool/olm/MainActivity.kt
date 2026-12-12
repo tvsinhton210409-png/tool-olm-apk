@@ -1,6 +1,7 @@
 package com.tool.olm
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -11,6 +12,9 @@ import android.webkit.*
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : AppCompatActivity() {
 
@@ -19,6 +23,10 @@ class MainActivity : AppCompatActivity() {
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var cachedScript: String = ""
+
+    private val currentVersionCode = 1
+    private val versionJsonUrl =
+        "https://raw.githubusercontent.com/tvsinhton210409-png/tool-olm-apk/main/version.json"
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +55,7 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
 
         webView.loadUrl("https://olm.vn")
+        checkForUpdate()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -152,5 +161,54 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+    }
+
+    private fun checkForUpdate() {
+        Thread {
+            try {
+                val prefs = getSharedPreferences("tool_olm_update_prefs", MODE_PRIVATE)
+                val ignoredCode = prefs.getInt("ignored_version_code", -1)
+
+                val sep = if (versionJsonUrl.contains("?")) "&" else "?"
+                val conn = (URL("${versionJsonUrl}${sep}t=${System.currentTimeMillis()}")
+                    .openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 3500
+                    readTimeout = 3500
+                    requestMethod = "GET"
+                }
+
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(body)
+                    val remoteCode = json.optInt("versionCode", 0)
+                    val versionName = json.optString("version", "")
+                    val title = json.optString("title", "Bản cập nhật mới")
+                    val message = json.optString("message", "Đã có phiên bản mới.")
+                    val apkUrl = json.optString("apk_url", "")
+
+                    if (remoteCode > currentVersionCode && remoteCode != ignoredCode && apkUrl.isNotBlank()) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                val dialogTitle = if (versionName.isNotBlank()) "$title ($versionName)" else title
+                                AlertDialog.Builder(this)
+                                    .setTitle(dialogTitle)
+                                    .setMessage(message)
+                                    .setPositiveButton("Cập nhật") { _, _ ->
+                                        try {
+                                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                                        } catch (_: Exception) {}
+                                    }
+                                    .setNegativeButton("Để sau") { _, _ ->
+                                        prefs.edit().putInt("ignored_version_code", remoteCode).apply()
+                                    }
+                                    .show()
+                            }
+                        }
+                    }
+                }
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+        }.start()
     }
 }
