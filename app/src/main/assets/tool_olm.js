@@ -2173,7 +2173,7 @@ const FREE_24H_LINK4M_URL = "https://link4m.org/5yUEBpBd";
             const defaultTime = Math.max(60, n * 12);
             const savedDone = isMarkedCompletedLocally(getCateId());
             const initialStatus = savedDone
-                ? `Đã hoàn thành (${savedDone.score || '10'}đ)`
+                ? `Đã hoàn thành bài (${savedDone.score || '10'}đ)`
                 : '';
 
             this.el.body.innerHTML = `
@@ -2206,10 +2206,13 @@ const FREE_24H_LINK4M_URL = "https://link4m.org/5yUEBpBd";
                     if (res.ok) {
                         if (st) {
                             st.style.color = res.hasErrorFlag ? "#b45309" : "#15803d";
-                            st.textContent = `Đã hoàn thành (${scoreStr}đ)`;
+                            st.textContent = `Đã hoàn thành bài (${scoreStr}đ)`;
                         }
                         btn.disabled = false;
                         btn.textContent = "Gửi điểm";
+                        setTimeout(() => {
+                            window.location.reload();
+                        }, 800);
                     } else {
                         if (st) { st.style.color = "#b91c1c"; st.textContent = `Thất bại (${res.reason || 'Lỗi'})`; }
                         btn.disabled = false;
