@@ -29,7 +29,7 @@ class MainActivity : AppCompatActivity() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var cachedScript: String = ""
 
-    private var isDesktopMode = false
+    private var isDesktopMode = true
     private var defaultUserAgent: String = ""
     private val desktopUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -72,12 +72,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun addDesktopToggleButton() {
         desktopToggleButton = Button(this).apply {
-            text = "PC"
+            text = if (isDesktopMode) "MOBILE" else "PC"
             textSize = 12f
             setTextColor(Color.WHITE)
             setPadding(24, 12, 24, 12)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#CC1E293B"))
+                setColor(
+                    if (isDesktopMode) Color.parseColor("#DD0F766E")
+                    else Color.parseColor("#CC1E293B")
+                )
                 cornerRadius = 32f
             }
             setOnClickListener {
@@ -101,7 +104,7 @@ class MainActivity : AppCompatActivity() {
         applyUserAgentAndViewport()
 
         if (isDesktopMode) {
-            desktopToggleButton.text = "Mobile"
+            desktopToggleButton.text = "MOBILE"
             (desktopToggleButton.background as? GradientDrawable)?.setColor(Color.parseColor("#DD0F766E"))
         } else {
             desktopToggleButton.text = "PC"
