@@ -73,18 +73,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun addDesktopToggleButton() {
         desktopToggleButton = Button(this).apply {
-            text = "PC"
             textSize = 12f
             setTextColor(Color.WHITE)
             setPadding(24, 12, 24, 12)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#CC1E293B"))
                 cornerRadius = 32f
             }
             setOnClickListener {
                 toggleDesktopMode()
             }
         }
+        updateToggleButtonAppearance()
 
         val params = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -99,10 +98,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateToggleButtonAppearance() {
         if (isDesktopMode) {
-            desktopToggleButton.text = "Mobile"
+            desktopToggleButton.text = "PC"
             (desktopToggleButton.background as? GradientDrawable)?.setColor(Color.parseColor("#DD0F766E"))
         } else {
-            desktopToggleButton.text = "PC"
+            desktopToggleButton.text = "MOBILE"
             (desktopToggleButton.background as? GradientDrawable)?.setColor(Color.parseColor("#CC1E293B"))
         }
     }
