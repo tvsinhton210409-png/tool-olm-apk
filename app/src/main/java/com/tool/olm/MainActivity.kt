@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var cachedScript: String = ""
+    private var lastInjectedUrl: String? = null
 
     private var isDesktopMode = false
     private var isSwitchingMode = false
@@ -111,6 +112,7 @@ class MainActivity : AppCompatActivity() {
         isSwitchingMode = true
 
         isDesktopMode = !isDesktopMode
+        lastInjectedUrl = null
         applyUserAgentAndViewport()
         updateToggleButtonAppearance()
 
@@ -199,12 +201,16 @@ class MainActivity : AppCompatActivity() {
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                if (url != null && url != lastInjectedUrl) {
+                    lastInjectedUrl = null
+                }
+                injectToolScript(view, url, forceReinject = false)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 revealDesktopControlsIfNeeded(view)
-                injectToolScript(view, url)
+                injectToolScript(view, url, forceReinject = true)
                 CookieManager.getInstance().flush()
             }
 
@@ -253,15 +259,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun injectToolScript(view: WebView?, url: String?) {
+    private fun injectToolScript(view: WebView?, url: String?, forceReinject: Boolean) {
         if (view == null || cachedScript.isEmpty()) return
         if (url == null || !url.contains("olm.vn")) return
+        if (!forceReinject && lastInjectedUrl == url) return
+        lastInjectedUrl = url
 
         val wrapper = """
             (function() {
-                if (window.__OLM_APP_INJECTED__) return;
-                window.__OLM_APP_INJECTED__ = true;
-                $cachedScript
+                try {
+                    window.__OLM_APP_INJECTED__ = true;
+                    $cachedScript
+                    if (document.readyState === 'complete' || document.readyState === 'interactive') {
+                        window.dispatchEvent(new Event('DOMContentLoaded'));
+                        window.dispatchEvent(new Event('load'));
+                    }
+                } catch (e) {}
             })();
         """.trimIndent()
 
