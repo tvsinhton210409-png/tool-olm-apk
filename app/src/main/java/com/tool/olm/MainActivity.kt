@@ -24,10 +24,16 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var rootContainer: FrameLayout
-    private lateinit var oldVersionButton: Button
+    private lateinit var desktopToggleButton: Button
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var cachedScript: String = ""
+
+    private var isDesktopMode = false
+    private var isSwitchingMode = false
+    private var defaultUserAgent: String = ""
+    private val desktopUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
 
     private val currentVersionCode = 2
     private val versionJsonUrl =
@@ -49,7 +55,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        addOldVersionButton()
+        addDesktopToggleButton()
         setContentView(rootContainer)
 
         cachedScript = try {
@@ -65,18 +71,18 @@ class MainActivity : AppCompatActivity() {
         checkForUpdate()
     }
 
-    private fun addOldVersionButton() {
-        oldVersionButton = Button(this).apply {
-            text = "Bản cũ"
+    private fun addDesktopToggleButton() {
+        desktopToggleButton = Button(this).apply {
+            text = "PC"
             textSize = 12f
             setTextColor(Color.WHITE)
-            setPadding(24, 10, 24, 10)
+            setPadding(24, 12, 24, 12)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#CC0F766E"))
+                setColor(Color.parseColor("#CC1E293B"))
                 cornerRadius = 32f
             }
             setOnClickListener {
-                triggerOldVersionAction()
+                toggleDesktopMode()
             }
         }
 
@@ -84,48 +90,92 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.START
-            setMargins(32, 0, 0, 80)
+            gravity = Gravity.BOTTOM or Gravity.END
+            setMargins(0, 0, 32, 80)
         }
 
-        rootContainer.addView(oldVersionButton, params)
+        rootContainer.addView(desktopToggleButton, params)
     }
 
-    private fun triggerOldVersionAction() {
+    private fun updateToggleButtonAppearance() {
+        if (isDesktopMode) {
+            desktopToggleButton.text = "Mobile"
+            (desktopToggleButton.background as? GradientDrawable)?.setColor(Color.parseColor("#DD0F766E"))
+        } else {
+            desktopToggleButton.text = "PC"
+            (desktopToggleButton.background as? GradientDrawable)?.setColor(Color.parseColor("#CC1E293B"))
+        }
+    }
+
+    private fun toggleDesktopMode() {
+        if (isSwitchingMode) return
+        isSwitchingMode = true
+
+        isDesktopMode = !isDesktopMode
+        applyUserAgentAndViewport()
+        updateToggleButtonAppearance()
+
+        webView.reload()
+
+        desktopToggleButton.postDelayed({
+            isSwitchingMode = false
+        }, 1200)
+    }
+
+    private fun applyUserAgentAndViewport() {
+        val settings = webView.settings
+        if (defaultUserAgent.isEmpty()) {
+            defaultUserAgent = settings.userAgentString
+                .replace("; wv", "")
+                .replace("wv", "")
+                .trim()
+        }
+
+        if (isDesktopMode) {
+            settings.userAgentString = desktopUserAgent
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+        } else {
+            settings.userAgentString = defaultUserAgent
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+        }
+    }
+
+    private fun revealDesktopControlsIfNeeded(view: WebView?) {
+        if (!isDesktopMode || view == null) return
         val js = """
             (function() {
                 try {
-                    var keywords = ['bản cũ', 'phiên bản cũ', 'giao diện cũ', 'quay lại bản cũ'];
-                    var nodes = Array.from(document.querySelectorAll('a, button, span, div, li'));
-                    for (var i = 0; i < nodes.length; i++) {
-                        var el = nodes[i];
-                        var text = (el.innerText || el.textContent || '').trim().toLowerCase();
-                        if (!text || text.length > 80) continue;
+                    var keywords = ['bản cũ', 'phiên bản cũ', 'giao diện cũ', 'quay lại bản cũ', 'old'];
+                    var all = document.querySelectorAll('a, button, span, div, li');
+                    for (var i = 0; i < all.length; i++) {
+                        var el = all[i];
+                        var txt = (el.innerText || el.textContent || '').trim().toLowerCase();
+                        if (!txt || txt.length > 80) continue;
                         for (var k = 0; k < keywords.length; k++) {
-                            if (text.indexOf(keywords[k]) !== -1) {
-                                var target = el.closest('a, button') || el;
-                                var cur = target;
+                            if (txt.indexOf(keywords[k]) !== -1) {
+                                var cur = el;
                                 while (cur && cur !== document.body) {
-                                    cur.style.setProperty('display', 'inline-flex', 'important');
-                                    cur.style.setProperty('visibility', 'visible', 'important');
-                                    cur.style.setProperty('opacity', '1', 'important');
+                                    if (getComputedStyle(cur).display === 'none') {
+                                        cur.style.setProperty('display', 'inline-flex', 'important');
+                                    }
+                                    if (getComputedStyle(cur).visibility === 'hidden') {
+                                        cur.style.setProperty('visibility', 'visible', 'important');
+                                    }
+                                    if (parseFloat(getComputedStyle(cur).opacity || '1') === 0) {
+                                        cur.style.setProperty('opacity', '1', 'important');
+                                    }
                                     cur = cur.parentElement;
                                 }
-                                target.click();
-                                return;
+                                break;
                             }
                         }
-                    }
-
-                    var u = new URL(window.location.href);
-                    if (!u.searchParams.get('old') && !u.searchParams.get('legacy')) {
-                        u.searchParams.set('old', '1');
-                        window.location.href = u.toString();
                     }
                 } catch (e) {}
             })();
         """.trimIndent()
-        webView.evaluateJavascript(js, null)
+        view.evaluateJavascript(js, null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -138,12 +188,10 @@ class MainActivity : AppCompatActivity() {
         settings.allowContentAccess = true
         settings.loadsImagesAutomatically = true
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-        settings.useWideViewPort = true
-        settings.loadWithOverviewMode = true
         settings.setSupportZoom(true)
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
-        settings.userAgentString = settings.userAgentString.replace("; wv", "")
+        applyUserAgentAndViewport()
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
@@ -156,7 +204,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                openOldVersionControlsIfPresent(view, url)
+                revealDesktopControlsIfNeeded(view)
                 injectToolScript(view, url)
                 CookieManager.getInstance().flush()
             }
@@ -185,7 +233,7 @@ class MainActivity : AppCompatActivity() {
                 customView = view
                 customViewCallback = callback
                 webView.visibility = View.GONE
-                oldVersionButton.visibility = View.GONE
+                desktopToggleButton.visibility = View.GONE
                 rootContainer.addView(
                     view,
                     FrameLayout.LayoutParams(
@@ -201,58 +249,9 @@ class MainActivity : AppCompatActivity() {
                 customView = null
                 customViewCallback?.onCustomViewHidden()
                 webView.visibility = View.VISIBLE
-                oldVersionButton.visibility = View.VISIBLE
+                desktopToggleButton.visibility = View.VISIBLE
             }
         }
-    }
-
-    private fun openOldVersionControlsIfPresent(view: WebView?, url: String?) {
-        if (view == null || url == null || !url.contains("olm.vn")) return
-        val js = """
-            (function() {
-                try {
-                    if (window.__OLM_OLD_UI_HELPER__) return;
-                    window.__OLM_OLD_UI_HELPER__ = true;
-
-                    function revealOldVersionElements() {
-                        var keywords = ['bản cũ', 'phiên bản cũ', 'giao diện cũ', 'quay lại bản cũ'];
-                        var nodes = document.querySelectorAll('a, button, span, div, li');
-                        for (var i = 0; i < nodes.length; i++) {
-                            var el = nodes[i];
-                            var text = (el.innerText || el.textContent || '').trim().toLowerCase();
-                            if (!text || text.length > 80) continue;
-                            for (var k = 0; k < keywords.length; k++) {
-                                if (text.indexOf(keywords[k]) !== -1) {
-                                    var cur = el;
-                                    while (cur && cur !== document.body) {
-                                        if (getComputedStyle(cur).display === 'none') {
-                                            cur.style.setProperty('display', 'inline-flex', 'important');
-                                        }
-                                        if (getComputedStyle(cur).visibility === 'hidden') {
-                                            cur.style.setProperty('visibility', 'visible', 'important');
-                                        }
-                                        if (parseFloat(getComputedStyle(cur).opacity || '1') === 0) {
-                                            cur.style.setProperty('opacity', '1', 'important');
-                                        }
-                                        cur = cur.parentElement;
-                                    }
-                                    break;
-                                }
-                            }
-                        }
-                    }
-
-                    revealOldVersionElements();
-                    var observer = new MutationObserver(function() {
-                        revealOldVersionElements();
-                    });
-                    if (document.body) {
-                        observer.observe(document.body, { childList: true, subtree: true });
-                    }
-                } catch (e) {}
-            })();
-        """.trimIndent()
-        view.evaluateJavascript(js, null)
     }
 
     private fun injectToolScript(view: WebView?, url: String?) {
