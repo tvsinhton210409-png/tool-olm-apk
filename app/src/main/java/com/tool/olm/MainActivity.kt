@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.net.Uri
@@ -446,7 +447,7 @@ class MainActivity : AppCompatActivity() {
             .create()
 
         dialog.window?.setBackgroundDrawable(
-            InsetDrawable(Color.TRANSPARENT, dp(18), dp(18), dp(18), dp(18))
+            InsetDrawable(ColorDrawable(Color.TRANSPARENT), dp(18), dp(18), dp(18), dp(18))
         )
 
         laterButton.setOnClickListener {
