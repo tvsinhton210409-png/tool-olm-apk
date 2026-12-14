@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -14,6 +15,8 @@ import android.view.WindowManager
 import android.webkit.*
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONObject
@@ -39,6 +42,9 @@ class MainActivity : AppCompatActivity() {
     private val currentVersionCode = 2
     private val versionJsonUrl =
         "https://raw.githubusercontent.com/tvsinhton210409-png/tool-olm-apk/main/version.json"
+
+    // Lưu tạm trong RAM của phiên hiện tại: thoát hẳn app mở lại sẽ tự reset
+    private val dismissedVersionCodesInSession = mutableSetOf<Int>()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -295,12 +301,171 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun showModernUpdateDialog(
+        remoteCode: Int,
+        versionName: String,
+        title: String,
+        message: String,
+        apkUrl: String
+    ) {
+        if (isFinishing || isDestroyed) return
+
+        val cardBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#FFFFFF"))
+            cornerRadius = dp(22).toFloat()
+            setStroke(dp(1), Color.parseColor("#E2E8F0"))
+        }
+
+        val badgeBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#DBEAFE"))
+            cornerRadius = dp(999).toFloat()
+        }
+
+        val noteBoxBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#F8FAFC"))
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), Color.parseColor("#E2E8F0"))
+        }
+
+        val laterBtnBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#F1F5F9"))
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(1), Color.parseColor("#CBD5E1"))
+        }
+
+        val updateBtnBg = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.parseColor("#2563EB"), Color.parseColor("#0284C7"))
+        ).apply {
+            cornerRadius = dp(12).toFloat()
+        }
+
+        val cardLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg
+            setPadding(dp(20), dp(20), dp(20), dp(18))
+        }
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val badgeText = TextView(this).apply {
+            text = if (versionName.isNotBlank()) "BẢN MỚI v$versionName" else "BẢN MỚI #$remoteCode"
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor("#1D4ED8"))
+            background = badgeBg
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        }
+        topRow.addView(badgeText)
+        cardLayout.addView(topRow)
+
+        val titleView = TextView(this).apply {
+            text = title
+            textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor("#0F172A"))
+            setPadding(0, dp(10), 0, dp(8))
+        }
+        cardLayout.addView(titleView)
+
+        val noteBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = noteBoxBg
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+
+        val messageView = TextView(this).apply {
+            text = message
+            textSize = 13.5f
+            setTextColor(Color.parseColor("#334155"))
+            setLineSpacing(dp(3).toFloat(), 1.15f)
+        }
+        noteBox.addView(messageView)
+
+        val noteParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = dp(2)
+            bottomMargin = dp(18)
+        }
+        cardLayout.addView(noteBox, noteParams)
+
+        val buttonRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+
+        val laterButton = Button(this).apply {
+            text = "Để sau"
+            isAllCaps = false
+            textSize = 13.5f
+            setTextColor(Color.parseColor("#475569"))
+            background = laterBtnBg
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            minHeight = 0
+            minimumHeight = 0
+        }
+
+        val updateButton = Button(this).apply {
+            text = "Cập nhật ngay"
+            isAllCaps = false
+            textSize = 13.5f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = updateBtnBg
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            minHeight = 0
+            minimumHeight = 0
+        }
+
+        val laterParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            marginEnd = dp(10)
+        }
+
+        val updateParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+
+        buttonRow.addView(laterButton, laterParams)
+        buttonRow.addView(updateButton, updateParams)
+        cardLayout.addView(buttonRow)
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(cardLayout)
+            .setCancelable(true)
+            .create()
+
+        dialog.window?.setBackgroundDrawable(
+            InsetDrawable(Color.TRANSPARENT, dp(18), dp(18), dp(18), dp(18))
+        )
+
+        laterButton.setOnClickListener {
+            dismissedVersionCodesInSession.add(remoteCode)
+            dialog.dismiss()
+        }
+
+        updateButton.setOnClickListener {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+            } catch (_: Exception) {}
+        }
+
+        dialog.show()
+    }
+
     private fun checkForUpdate() {
         Thread {
             try {
-                val prefs = getSharedPreferences("tool_olm_update_prefs", MODE_PRIVATE)
-                val ignoredCode = prefs.getInt("ignored_version_code", -1)
-
                 val sep = if (versionJsonUrl.contains("?")) "&" else "?"
                 val conn = (URL("${versionJsonUrl}${sep}t=${System.currentTimeMillis()}")
                     .openConnection() as HttpURLConnection).apply {
@@ -318,23 +483,19 @@ class MainActivity : AppCompatActivity() {
                     val message = json.optString("message", "Đã có phiên bản mới.")
                     val apkUrl = json.optString("apk_url", "")
 
-                    if (remoteCode > currentVersionCode && remoteCode != ignoredCode && apkUrl.isNotBlank()) {
+                    if (
+                        remoteCode > currentVersionCode &&
+                        !dismissedVersionCodesInSession.contains(remoteCode) &&
+                        apkUrl.isNotBlank()
+                    ) {
                         runOnUiThread {
-                            if (!isFinishing && !isDestroyed) {
-                                val dialogTitle = if (versionName.isNotBlank()) "$title ($versionName)" else title
-                                AlertDialog.Builder(this)
-                                    .setTitle(dialogTitle)
-                                    .setMessage(message)
-                                    .setPositiveButton("Cập nhật") { _, _ ->
-                                        try {
-                                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
-                                        } catch (_: Exception) {}
-                                    }
-                                    .setNegativeButton("Để sau") { _, _ ->
-                                        prefs.edit().putInt("ignored_version_code", remoteCode).apply()
-                                    }
-                                    .show()
-                            }
+                            showModernUpdateDialog(
+                                remoteCode = remoteCode,
+                                versionName = versionName,
+                                title = title,
+                                message = message,
+                                apkUrl = apkUrl
+                            )
                         }
                     }
                 }
