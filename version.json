@@ -2,6 +2,6 @@
   "version": "18.1",
   "versionCode": 3,
   "title": "Cập nhật Tool OLM v18.1",
-  "message": "Đã fix lỗi get key bị ",
+  "message": "Đã fix get key free bị lỗi ",
   "apk_url": "https://github.com/tvsinhton210409-png/tool-olm-apk/releases/download/v18.1/app-debug.apk"
 }
