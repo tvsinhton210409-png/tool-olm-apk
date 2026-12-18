@@ -137,7 +137,7 @@ const KEY_WORKER_URLS = [
   "https://tool-key-api.nguyenduchuydeptraivcd.workers.dev",
 ];
 const KEY_WORKER_URL = KEY_WORKER_URLS[0];
-const FREE_24H_LINK4M_URL = "https://olm-key-api.hgtvst09.workers.dev/go?token=KEY_OLM_24H_TEST";
+const FREE_24H_LINK4M_URL = "https://olm-key-api.hgtvst09.workers.dev/claim";
     const KEY_STORE = "olm_v18_saved_key";
     const KEY_META_STORE = "olm_v18_key_meta";
     const DEV_ID_STORE = "olm_v18_device_id";
