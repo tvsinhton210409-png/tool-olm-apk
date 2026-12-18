@@ -1823,7 +1823,7 @@ const FREE_24H_LINK4M_URL = "https://olm-key-api.hgtvst09.workers.dev/go?token=K
                     <span class="olm-unit-tag">${escapeHtml(entry.unit.kind)}</span>
                   </span>
                   <span class="olm-item-btns">
-                    <button type="button" class="olm-mini-btn olm-copy-unit" data-search-idx="${idx}">coppy</button>
+                    <button type="button" class="olm-mini-btn olm-copy-unit" data-search-idx="${idx}">copy</button>
                   </span>
                 </div>
                 <div class="olm-item-content">${entry.unit.displayHtml}</div>
