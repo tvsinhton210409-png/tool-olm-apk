@@ -1,7 +1,8 @@
 {
-  "version": "1.1.2",
-  "versionCode": 3,
-  "title": "Cập nhật Tool OLM",
-  "message": "vui lòng update bản mới ",
+  "version": "1.1.3",
+  "versionCode": 4,
+  "force_update": true,
+  "title": "Bắt buộc cập nhật Tool OLM",
+  "message": "Phiên bản cũ đã ngừng hỗ trợ. Vui lòng cập nhật bản mới để tiếp tục dùng.",
   "apk_url": "https://github.com/tvsinhton210409-png/tool-olm-apk/releases/download/v18.1/app-debug.apk"
 }
