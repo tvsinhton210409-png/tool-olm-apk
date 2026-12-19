@@ -11,6 +11,7 @@ import android.graphics.drawable.InsetDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.*
@@ -21,6 +22,7 @@ import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONObject
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -40,9 +42,11 @@ class MainActivity : AppCompatActivity() {
     private val desktopUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
 
-    private val currentVersionCode = 3
+    private val currentVersionCode = 4
     private val versionJsonUrl =
         "https://raw.githubusercontent.com/tvsinhton210409-png/tool-olm-apk/main/version.json"
+    private val toolScriptUrl =
+        "https://raw.githubusercontent.com/tvsinhton210409-png/tool-olm-apk/main/app/src/main/assets/tool_olm.js"
 
     // Lưu tạm trong RAM của phiên hiện tại: thoát hẳn app mở lại sẽ tự reset
     private val dismissedVersionCodesInSession = mutableSetOf<Int>()
@@ -66,17 +70,80 @@ class MainActivity : AppCompatActivity() {
         addDesktopToggleButton()
         setContentView(rootContainer)
 
-        cachedScript = try {
-            assets.open("tool_olm.js").bufferedReader().use { it.readText() }
-        } catch (_: Exception) {
-            ""
-        }
+        cachedScript = loadInitialScript()
 
         setupWebView()
         setupBackNavigation()
 
         webView.loadUrl("https://olm.vn")
+        syncToolScriptFromRemote()
         checkForUpdate()
+    }
+
+    private fun getLocalScriptFile(): File = File(filesDir, "tool_olm.js")
+
+    private fun readAssetScript(): String = try {
+        assets.open("tool_olm.js").bufferedReader().use { it.readText() }
+    } catch (_: Exception) {
+        ""
+    }
+
+    private fun loadInitialScript(): String {
+        val localFile = getLocalScriptFile()
+        if (localFile.exists() && localFile.length() > 0) {
+            val localText = try {
+                localFile.readText()
+            } catch (_: Exception) {
+                ""
+            }
+            if (localText.isNotBlank()) return localText
+        }
+        return readAssetScript()
+    }
+
+    private fun isValidJsPayload(text: String): Boolean {
+        val trimmed = text.trimStart()
+        if (trimmed.isEmpty()) return false
+        if (trimmed.startsWith("<!DOCTYPE html", ignoreCase = true)) return false
+        if (trimmed.startsWith("<html", ignoreCase = true)) return false
+        return true
+    }
+
+    private fun syncToolScriptFromRemote() {
+        Thread {
+            try {
+                val sep = if (toolScriptUrl.contains("?")) "&" else "?"
+                val conn = (URL("${toolScriptUrl}${sep}t=${System.currentTimeMillis()}")
+                    .openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    requestMethod = "GET"
+                    setRequestProperty("Cache-Control", "no-cache")
+                }
+
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    if (isValidJsPayload(body)) {
+                        val localFile = getLocalScriptFile()
+                        val tempFile = File(filesDir, "tool_olm.js.tmp")
+                        tempFile.writeText(body)
+                        if (localFile.exists()) localFile.delete()
+                        tempFile.renameTo(localFile)
+
+                        runOnUiThread {
+                            val changed = body != cachedScript
+                            cachedScript = body
+                            if (changed && ::webView.isInitialized) {
+                                lastInjectedUrl = null
+                                injectToolScript(webView, webView.url, forceReinject = true)
+                            }
+                        }
+                    }
+                }
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+        }.start()
     }
 
     private fun addDesktopToggleButton() {
@@ -309,7 +376,8 @@ class MainActivity : AppCompatActivity() {
         versionName: String,
         title: String,
         message: String,
-        apkUrl: String
+        apkUrl: String,
+        forceUpdate: Boolean
     ) {
         if (isFinishing || isDestroyed) return
 
@@ -320,7 +388,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val badgeBg = GradientDrawable().apply {
-            setColor(Color.parseColor("#DBEAFE"))
+            setColor(Color.parseColor(if (forceUpdate) "#FEE2E2" else "#DBEAFE"))
             cornerRadius = dp(999).toFloat()
         }
 
@@ -338,7 +406,11 @@ class MainActivity : AppCompatActivity() {
 
         val updateBtnBg = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#2563EB"), Color.parseColor("#0284C7"))
+            if (forceUpdate) {
+                intArrayOf(Color.parseColor("#DC2626"), Color.parseColor("#EA580C"))
+            } else {
+                intArrayOf(Color.parseColor("#2563EB"), Color.parseColor("#0284C7"))
+            }
         ).apply {
             cornerRadius = dp(12).toFloat()
         }
@@ -355,10 +427,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         val badgeText = TextView(this).apply {
-            text = if (versionName.isNotBlank()) "BẢN MỚI v$versionName" else "BẢN MỚI #$remoteCode"
+            text = when {
+                forceUpdate && versionName.isNotBlank() -> "BẮT BUỘC v$versionName"
+                forceUpdate -> "BẮT BUỘC #$remoteCode"
+                versionName.isNotBlank() -> "BẢN MỚI v$versionName"
+                else -> "BẢN MỚI #$remoteCode"
+            }
             textSize = 11f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(Color.parseColor("#1D4ED8"))
+            setTextColor(Color.parseColor(if (forceUpdate) "#B91C1C" else "#1D4ED8"))
             background = badgeBg
             setPadding(dp(10), dp(4), dp(10), dp(4))
         }
@@ -411,6 +488,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(16), dp(10), dp(16), dp(10))
             minHeight = 0
             minimumHeight = 0
+            visibility = if (forceUpdate) View.GONE else View.VISIBLE
         }
 
         val updateButton = Button(this).apply {
@@ -443,8 +521,16 @@ class MainActivity : AppCompatActivity() {
 
         val dialog = AlertDialog.Builder(this)
             .setView(cardLayout)
-            .setCancelable(true)
+            .setCancelable(!forceUpdate)
             .create()
+
+        dialog.setCanceledOnTouchOutside(!forceUpdate)
+
+        if (forceUpdate) {
+            dialog.setOnKeyListener { _, keyCode, _ ->
+                keyCode == KeyEvent.KEYCODE_BACK
+            }
+        }
 
         dialog.window?.setBackgroundDrawable(
             InsetDrawable(ColorDrawable(Color.TRANSPARENT), dp(18), dp(18), dp(18), dp(18))
@@ -483,10 +569,11 @@ class MainActivity : AppCompatActivity() {
                     val title = json.optString("title", "Bản cập nhật mới")
                     val message = json.optString("message", "Đã có phiên bản mới.")
                     val apkUrl = json.optString("apk_url", "")
+                    val forceUpdate = json.optBoolean("force_update", false)
 
                     if (
                         remoteCode > currentVersionCode &&
-                        !dismissedVersionCodesInSession.contains(remoteCode) &&
+                        (forceUpdate || !dismissedVersionCodesInSession.contains(remoteCode)) &&
                         apkUrl.isNotBlank()
                     ) {
                         runOnUiThread {
@@ -495,7 +582,8 @@ class MainActivity : AppCompatActivity() {
                                 versionName = versionName,
                                 title = title,
                                 message = message,
-                                apkUrl = apkUrl
+                                apkUrl = apkUrl,
+                                forceUpdate = forceUpdate
                             )
                         }
                     }
