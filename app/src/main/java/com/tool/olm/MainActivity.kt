@@ -58,7 +58,6 @@ class MainActivity : AppCompatActivity() {
 
     private val allowedKeyHosts = setOf(
         "olm-key-api.hgtvst09.workers.dev",
-        "tool-key-api.nguyenduchuydeptraivcd.workers.dev"
     )
 
     // Lưu tạm trong RAM của phiên hiện tại: thoát hẳn app mở lại sẽ tự reset
