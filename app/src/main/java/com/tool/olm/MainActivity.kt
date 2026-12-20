@@ -50,7 +50,7 @@ class MainActivity : AppCompatActivity() {
     private val desktopUserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
 
-    private val currentVersionCode = 4
+    private val currentVersionCode = 5
     private val versionJsonUrl =
         "https://raw.githubusercontent.com/tvsinhton210409-png/tool-olm-apk/main/version.json"
     private val toolScriptUrl =
