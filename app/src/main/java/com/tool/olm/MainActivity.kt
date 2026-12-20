@@ -5,11 +5,14 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
@@ -25,12 +28,17 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.HttpsURLConnection
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var rootContainer: FrameLayout
     private lateinit var desktopToggleButton: Button
+
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var cachedScript: String = ""
@@ -48,8 +56,72 @@ class MainActivity : AppCompatActivity() {
     private val toolScriptUrl =
         "https://raw.githubusercontent.com/tvsinhton210409-png/tool-olm-apk/main/app/src/main/assets/tool_olm.js"
 
+    private val allowedKeyHosts = setOf(
+        "olm-key-api.hgtvst09.workers.dev",
+        "tool-key-api.nguyenduchuydeptraivcd.workers.dev"
+    )
+
     // Lưu tạm trong RAM của phiên hiện tại: thoát hẳn app mở lại sẽ tự reset
     private val dismissedVersionCodesInSession = mutableSetOf<Int>()
+
+    private val ioExecutor: ExecutorService = Executors.newCachedThreadPool()
+    private val isSyncingScript = AtomicBoolean(false)
+    private val isCheckingUpdate = AtomicBoolean(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private inner class KeyBridge(private val targetWebView: WebView) {
+
+        @JavascriptInterface
+        fun postJson(url: String, jsonBody: String, callbackId: String) {
+            ioExecutor.execute {
+                var conn: HttpsURLConnection? = null
+                val payload = try {
+                    val parsedUrl = URL(url)
+                    val host = parsedUrl.host?.lowercase().orEmpty()
+                    if (parsedUrl.protocol.equals("https", ignoreCase = true) && host in allowedKeyHosts) {
+                        conn = (parsedUrl.openConnection() as HttpsURLConnection).apply {
+                            requestMethod = "POST"
+                            connectTimeout = 10000
+                            readTimeout = 10000
+                            doOutput = true
+                            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                            setRequestProperty("Accept", "application/json")
+                        }
+                        conn.outputStream.use { out ->
+                            out.write(jsonBody.toByteArray(Charsets.UTF_8))
+                        }
+                        val statusCode = conn.responseCode
+                        val stream = if (statusCode in 200..299) conn.inputStream else conn.errorStream
+                        val responseText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "{}"
+
+                        JSONObject().apply {
+                            put("status", statusCode)
+                            put("body", responseText)
+                        }.toString()
+                    } else {
+                        JSONObject().apply {
+                            put("status", 0)
+                            put("error", "Domain không được phép")
+                        }.toString()
+                    }
+                } catch (e: Exception) {
+                    JSONObject().apply {
+                        put("status", 0)
+                        put("error", e.message ?: "Native request failed")
+                    }.toString()
+                } finally {
+                    conn?.disconnect()
+                }
+
+                mainHandler.post {
+                    if (isFinishing || isDestroyed) return@post
+                    val safeCb = JSONObject.quote(callbackId)
+                    val js = "window.__onNativeKeyResp && window.__onNativeKeyResp($safeCb, $payload);"
+                    targetWebView.evaluateJavascript(js, null)
+                }
+            }
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,13 +162,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadInitialScript(): String {
         val localFile = getLocalScriptFile()
-        if (localFile.exists() && localFile.length() > 0) {
+        if (localFile.exists() && localFile.length() > 0L) {
             val localText = try {
-                localFile.readText()
+                localFile.readText(Charsets.UTF_8)
             } catch (_: Exception) {
                 ""
             }
-            if (localText.isNotBlank()) return localText
+            if (localText.isNotBlank() && isValidJsPayload(localText)) return localText
         }
         return readAssetScript()
     }
@@ -110,27 +182,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun syncToolScriptFromRemote() {
-        Thread {
+        if (!isSyncingScript.compareAndSet(false, true)) return
+        ioExecutor.execute {
+            var conn: HttpURLConnection? = null
             try {
                 val sep = if (toolScriptUrl.contains("?")) "&" else "?"
-                val conn = (URL("${toolScriptUrl}${sep}t=${System.currentTimeMillis()}")
+                conn = (URL("${toolScriptUrl}${sep}t=${System.currentTimeMillis()}")
                     .openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 4000
+                    connectTimeout = 5000
+                    readTimeout = 5000
                     requestMethod = "GET"
                     setRequestProperty("Cache-Control", "no-cache")
                 }
 
                 if (conn.responseCode in 200..299) {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     if (isValidJsPayload(body)) {
                         val localFile = getLocalScriptFile()
                         val tempFile = File(filesDir, "tool_olm.js.tmp")
-                        tempFile.writeText(body)
+                        tempFile.writeText(body, Charsets.UTF_8)
                         if (localFile.exists()) localFile.delete()
                         tempFile.renameTo(localFile)
 
-                        runOnUiThread {
+                        mainHandler.post {
+                            if (isFinishing || isDestroyed) return@post
                             val changed = body != cachedScript
                             cachedScript = body
                             if (changed && ::webView.isInitialized) {
@@ -140,23 +215,23 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                conn.disconnect()
             } catch (_: Exception) {
+            } finally {
+                conn?.disconnect()
+                isSyncingScript.set(false)
             }
-        }.start()
+        }
     }
 
     private fun addDesktopToggleButton() {
         desktopToggleButton = Button(this).apply {
             textSize = 12f
             setTextColor(Color.WHITE)
-            setPadding(24, 12, 24, 12)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             background = GradientDrawable().apply {
-                cornerRadius = 32f
+                cornerRadius = dp(16).toFloat()
             }
-            setOnClickListener {
-                toggleDesktopMode()
-            }
+            setOnClickListener { toggleDesktopMode() }
         }
         updateToggleButtonAppearance()
 
@@ -165,7 +240,7 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams.WRAP_CONTENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.END
-            setMargins(0, 0, 32, 80)
+            setMargins(0, 0, dp(16), dp(40))
         }
 
         rootContainer.addView(desktopToggleButton, params)
@@ -206,15 +281,9 @@ class MainActivity : AppCompatActivity() {
                 .trim()
         }
 
-        if (isDesktopMode) {
-            settings.userAgentString = desktopUserAgent
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-        } else {
-            settings.userAgentString = defaultUserAgent
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-        }
+        settings.userAgentString = if (isDesktopMode) desktopUserAgent else defaultUserAgent
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = true
     }
 
     private fun revealDesktopControlsIfNeeded(view: WebView?) {
@@ -268,6 +337,9 @@ class MainActivity : AppCompatActivity() {
         settings.displayZoomControls = false
         applyUserAgentAndViewport()
 
+        webView.removeJavascriptInterface("AndroidKeyBridge")
+        webView.addJavascriptInterface(KeyBridge(webView), "AndroidKeyBridge")
+
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)
@@ -294,10 +366,12 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 val targetUrl = request?.url?.toString() ?: return false
                 if (!targetUrl.contains("olm.vn")) {
-                    try {
+                    return try {
                         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-                        return true
-                    } catch (_: Exception) {}
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
                 }
                 return false
             }
@@ -434,7 +508,7 @@ class MainActivity : AppCompatActivity() {
                 else -> "BẢN MỚI #$remoteCode"
             }
             textSize = 11f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.parseColor(if (forceUpdate) "#B91C1C" else "#1D4ED8"))
             background = badgeBg
             setPadding(dp(10), dp(4), dp(10), dp(4))
@@ -445,7 +519,7 @@ class MainActivity : AppCompatActivity() {
         val titleView = TextView(this).apply {
             text = title
             textSize = 18f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.parseColor("#0F172A"))
             setPadding(0, dp(10), 0, dp(8))
         }
@@ -495,7 +569,7 @@ class MainActivity : AppCompatActivity() {
             text = "Cập nhật ngay"
             isAllCaps = false
             textSize = 13.5f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.WHITE)
             background = updateBtnBg
             setPadding(dp(18), dp(10), dp(18), dp(10))
@@ -544,25 +618,28 @@ class MainActivity : AppCompatActivity() {
         updateButton.setOnClickListener {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
 
         dialog.show()
     }
 
     private fun checkForUpdate() {
-        Thread {
+        if (!isCheckingUpdate.compareAndSet(false, true)) return
+        ioExecutor.execute {
+            var conn: HttpURLConnection? = null
             try {
                 val sep = if (versionJsonUrl.contains("?")) "&" else "?"
-                val conn = (URL("${versionJsonUrl}${sep}t=${System.currentTimeMillis()}")
+                conn = (URL("${versionJsonUrl}${sep}t=${System.currentTimeMillis()}")
                     .openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 3500
-                    readTimeout = 3500
+                    connectTimeout = 4000
+                    readTimeout = 4000
                     requestMethod = "GET"
                 }
 
                 if (conn.responseCode in 200..299) {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                     val json = JSONObject(body)
                     val remoteCode = json.optInt("versionCode", 0)
                     val versionName = json.optString("version", "")
@@ -576,7 +653,7 @@ class MainActivity : AppCompatActivity() {
                         (forceUpdate || !dismissedVersionCodesInSession.contains(remoteCode)) &&
                         apkUrl.isNotBlank()
                     ) {
-                        runOnUiThread {
+                        mainHandler.post {
                             showModernUpdateDialog(
                                 remoteCode = remoteCode,
                                 versionName = versionName,
@@ -588,9 +665,22 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                conn.disconnect()
             } catch (_: Exception) {
+            } finally {
+                conn?.disconnect()
+                isCheckingUpdate.set(false)
             }
-        }.start()
+        }
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        if (::webView.isInitialized) {
+            webView.removeJavascriptInterface("AndroidKeyBridge")
+            rootContainer.removeView(webView)
+            webView.destroy()
+        }
+        ioExecutor.shutdownNow()
+        super.onDestroy()
     }
 }
