@@ -37,20 +37,13 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var rootContainer: FrameLayout
-    private lateinit var desktopToggleButton: Button
 
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var cachedScript: String = ""
     private var lastInjectedUrl: String? = null
 
-    private var isDesktopMode = false
-    private var isSwitchingMode = false
-    private var defaultUserAgent: String = ""
-    private val desktopUserAgent =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
-
-    private val currentVersionCode = 5
+    private val currentVersionCode = 6
     private val versionJsonUrl =
         "https://raw.githubusercontent.com/tvsinhton210409-png/tool-olm-apk/main/version.json"
     private val toolScriptUrl =
@@ -60,7 +53,6 @@ class MainActivity : AppCompatActivity() {
         "olm-key-api.hgtvst09.workers.dev",
     )
 
-    // Lưu tạm trong RAM của phiên hiện tại: thoát hẳn app mở lại sẽ tự reset
     private val dismissedVersionCodesInSession = mutableSetOf<Int>()
 
     private val ioExecutor: ExecutorService = Executors.newCachedThreadPool()
@@ -138,7 +130,6 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        addDesktopToggleButton()
         setContentView(rootContainer)
 
         cachedScript = loadInitialScript()
@@ -222,103 +213,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun addDesktopToggleButton() {
-        desktopToggleButton = Button(this).apply {
-            textSize = 12f
-            setTextColor(Color.WHITE)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-            }
-            setOnClickListener { toggleDesktopMode() }
-        }
-        updateToggleButtonAppearance()
-
-        val params = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
-            setMargins(0, 0, dp(16), dp(40))
-        }
-
-        rootContainer.addView(desktopToggleButton, params)
-    }
-
-    private fun updateToggleButtonAppearance() {
-        if (isDesktopMode) {
-            desktopToggleButton.text = "PC"
-            (desktopToggleButton.background as? GradientDrawable)?.setColor(Color.parseColor("#DD0F766E"))
-        } else {
-            desktopToggleButton.text = "MOBILE"
-            (desktopToggleButton.background as? GradientDrawable)?.setColor(Color.parseColor("#CC1E293B"))
-        }
-    }
-
-    private fun toggleDesktopMode() {
-        if (isSwitchingMode) return
-        isSwitchingMode = true
-
-        isDesktopMode = !isDesktopMode
-        lastInjectedUrl = null
-        applyUserAgentAndViewport()
-        updateToggleButtonAppearance()
-
-        webView.reload()
-
-        desktopToggleButton.postDelayed({
-            isSwitchingMode = false
-        }, 1200)
-    }
-
-    private fun applyUserAgentAndViewport() {
+    private fun applyViewportSettings() {
         val settings = webView.settings
-        if (defaultUserAgent.isEmpty()) {
-            defaultUserAgent = settings.userAgentString
-                .replace("; wv", "")
-                .replace("wv", "")
-                .trim()
-        }
-
-        settings.userAgentString = if (isDesktopMode) desktopUserAgent else defaultUserAgent
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = true
-    }
-
-    private fun revealDesktopControlsIfNeeded(view: WebView?) {
-        if (!isDesktopMode || view == null) return
-        val js = """
-            (function() {
-                try {
-                    var keywords = ['bản cũ', 'phiên bản cũ', 'giao diện cũ', 'quay lại bản cũ', 'old'];
-                    var all = document.querySelectorAll('a, button, span, div, li');
-                    for (var i = 0; i < all.length; i++) {
-                        var el = all[i];
-                        var txt = (el.innerText || el.textContent || '').trim().toLowerCase();
-                        if (!txt || txt.length > 80) continue;
-                        for (var k = 0; k < keywords.length; k++) {
-                            if (txt.indexOf(keywords[k]) !== -1) {
-                                var cur = el;
-                                while (cur && cur !== document.body) {
-                                    if (getComputedStyle(cur).display === 'none') {
-                                        cur.style.setProperty('display', 'inline-flex', 'important');
-                                    }
-                                    if (getComputedStyle(cur).visibility === 'hidden') {
-                                        cur.style.setProperty('visibility', 'visible', 'important');
-                                    }
-                                    if (parseFloat(getComputedStyle(cur).opacity || '1') === 0) {
-                                        cur.style.setProperty('opacity', '1', 'important');
-                                    }
-                                    cur = cur.parentElement;
-                                }
-                                break;
-                            }
-                        }
-                    }
-                } catch (e) {}
-            })();
-        """.trimIndent()
-        view.evaluateJavascript(js, null)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -334,7 +232,7 @@ class MainActivity : AppCompatActivity() {
         settings.setSupportZoom(true)
         settings.builtInZoomControls = true
         settings.displayZoomControls = false
-        applyUserAgentAndViewport()
+        applyViewportSettings()
 
         webView.removeJavascriptInterface("AndroidKeyBridge")
         webView.addJavascriptInterface(KeyBridge(webView), "AndroidKeyBridge")
@@ -354,7 +252,6 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                revealDesktopControlsIfNeeded(view)
                 injectToolScript(view, url, forceReinject = true)
                 CookieManager.getInstance().flush()
             }
@@ -385,7 +282,6 @@ class MainActivity : AppCompatActivity() {
                 customView = view
                 customViewCallback = callback
                 webView.visibility = View.GONE
-                desktopToggleButton.visibility = View.GONE
                 rootContainer.addView(
                     view,
                     FrameLayout.LayoutParams(
@@ -401,7 +297,6 @@ class MainActivity : AppCompatActivity() {
                 customView = null
                 customViewCallback?.onCustomViewHidden()
                 webView.visibility = View.VISIBLE
-                desktopToggleButton.visibility = View.VISIBLE
             }
         }
     }
@@ -415,6 +310,10 @@ class MainActivity : AppCompatActivity() {
         val wrapper = """
             (function() {
                 try {
+                    var ae = document.activeElement;
+                    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) {
+                        return;
+                    }
                     window.__OLM_APP_INJECTED__ = true;
                     $cachedScript
                     if (document.readyState === 'complete' || document.readyState === 'interactive') {
